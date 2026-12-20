@@ -1,0 +1,62 @@
+# Build an Ohm toolchain for local development on x86_64-pc-windows-msvc.
+#
+# This is not a release configuration: it has no PGO, BOLT, or bundled Wild.
+# LLVM is the pinned Ohm LLVM fork built from source with the local MSVC
+# toolset. Rust's CI LLVM for this host is built against a newer MSVC STL
+# (it references __std_unique_4 and friends), so it does not link with an
+# older toolset. scripts/build-windows-msvc-dist.sh replaces the description.
+change-id = "ignore"
+profile = "dist"
+
+[build]
+description = "Ohm"
+build = "x86_64-pc-windows-msvc"
+host = ["x86_64-pc-windows-msvc"]
+# Textil's rust-toolchain.toml installs the bare Wasm standard library.
+target = ["x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+locked-deps = true
+# The build script initializes the submodules bootstrap needs (library/backtrace,
+# src/llvm-project, and the books and rustc-perf whose licenses the rustc archive
+# records) and checks out Cargo, Clippy, and rustfmt itself.
+submodules = false
+docs = false
+extended = true
+tools = ["cargo", "clippy", "rustdoc", "rustfmt", "rust-analyzer-proc-macro-srv", "src"]
+cargo-native-static = true
+# compiler-rt's profiler runtime needs the LLVM sources; no PGO is trained here.
+profiler = false
+
+# Package Cargo so selecting the toolchain activates the Ohm workflow.
+[build.tool.cargo]
+features = ["ohm-defaults"]
+
+[rust]
+# Ohm exposes its build acceleration through unstable interfaces.
+channel = "dev"
+omit-git-hash = false
+lld = true
+# The dist profile enables this NVPTX linker; Textil never targets NVPTX.
+llvm-bitcode-linker = false
+# Matches Rust's dist-x86_64-msvc job (it sets codegen-units=1 and keeps the
+# default thin-local LTO). jemalloc does not support MSVC.
+codegen-units = 1
+codegen-units-std = 1
+# Ohm's Unix-only paths are behind cfg guards that no CI lane compiles on
+# Windows; an unused-item warning there must not abort a multi-hour build.
+deny-warnings = false
+
+[llvm]
+download-ci-llvm = false
+# Textil compiles only for x86_64-pc-windows-msvc and wasm32-unknown-unknown.
+targets = "X86;WebAssembly"
+experimental-targets = ""
+# LLVM's DIA (PDB reader) support needs ATL, which the C++ build tools omit by
+# default; rustc does not use it.
+build-config = { LLVM_ENABLE_DIA_SDK = "OFF" }
+
+[target.wasm32-unknown-unknown]
+profiler = false
+
+[dist]
+compression-formats = ["gz"]
+compression-profile = "fast"

@@ -55,6 +55,8 @@ documentation were authored entirely by GPT in Codex.
 
 ## Installation
 
+This fork also provides a [Windows MSVC development build](docs/windows-msvc.md).
+
 Ohm supports Apple Silicon macOS and x86_64 Linux. Install [rustup](https://rustup.rs/), then
 install the latest Ohm release with our standalone installer:
 

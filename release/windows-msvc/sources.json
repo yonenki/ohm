@@ -1,0 +1,22 @@
+{
+  "base_manifest": "toolchains/1.100.0/18.json",
+  "toolchain_name": "ohm-1.100.0-18-textil",
+  "rust": {
+    "repository": "https://github.com/yonenki/ohm-rust",
+    "branch": "textil/ohm-1.100.0-18",
+    "revision": "8e89f4ca3f7139fb5f1324d06fa812c6a59ea25e",
+    "base_revision": "0b38077174b1df40ae83c6f02897361f5af1d321"
+  },
+  "cargo": {
+    "repository": "https://github.com/yonenki/ohm-cargo",
+    "branch": "textil/ohm-1.100.0-18",
+    "revision": "99a6e391081333b814d974381bc6f3ede25c9606",
+    "base_revision": "3abfb697692377d6b9228c1581127155f88e2ff2"
+  },
+  "llvm": {
+    "repository": "https://github.com/yonenki/ohm-llvm",
+    "branch": "textil/ohm-1.100.0-18",
+    "revision": "52f2b1375c86746eca6312c61ea7b24c200134f3",
+    "base_revision": "1278b6568b47295660cda9dc45be57a5e7f0f018"
+  }
+}
