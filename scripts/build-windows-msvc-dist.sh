@@ -7,10 +7,14 @@
 # Ohm LLVM at Windows branches that descend from the pinned revisions. LLVM is
 # built from source (see docs/windows-msvc.md).
 #
-#   build-windows-msvc-dist.sh [--prepare-only] WORK_DIRECTORY
+#   build-windows-msvc-dist.sh [--prepare-only] [--base TOOLCHAIN] WORK_DIRECTORY
 #
 # --prepare-only checks out the sources, writes the bootstrap configuration, and
 # plans the distribution with `x.py dist --dry-run` without compiling the toolchain.
+#
+# --base builds only Cargo, with the compiler of TOOLCHAIN (an installation of an
+# earlier build), and installs it over a copy of that toolchain. The base must come
+# from the same Rust, LLVM, Clippy, and rustfmt revisions and bootstrap.toml.
 #
 # Environment:
 #   OHM_BUILD_JOBS          bootstrap job count (default: every logical CPU)
@@ -28,12 +32,20 @@ targets="$target,wasm32-unknown-unknown"
 dist_paths=(rustc rust-std cargo clippy rustfmt rust-src)
 
 prepare_only=false
-if [[ "${1:-}" == --prepare-only ]]; then
-  prepare_only=true
+base=
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --prepare-only) prepare_only=true ;;
+    --base)
+      base="${2:?--base needs a toolchain directory}"
+      shift
+      ;;
+    *) break ;;
+  esac
   shift
-fi
-if [[ $# -ne 1 ]]; then
-  echo 'usage: build-windows-msvc-dist.sh [--prepare-only] WORK_DIRECTORY' >&2
+done
+if [[ $# -ne 1 || "$1" == --* ]]; then
+  echo 'usage: build-windows-msvc-dist.sh [--prepare-only] [--base TOOLCHAIN] WORK_DIRECTORY' >&2
   exit 2
 fi
 
@@ -103,6 +115,25 @@ llvm_repository="$(json "$overlay" llvm.repository)"
 llvm_revision="$(json "$overlay" llvm.revision)"
 llvm_base_revision="$(json "$overlay" llvm.base_revision)"
 
+if [[ -n "$base" ]]; then
+  base="$(cd -P -- "$base" && pwd)"
+  provenance="$base/ohm-provenance.json"
+  for source in "manifest=$(json "$overlay" base_manifest)" "sources.rust=$rust_revision" \
+    "sources.llvm=$llvm_revision" "sources.clippy=$clippy_revision" "sources.rustfmt=$rustfmt_revision"; do
+    if [[ "$(json "$provenance" "${source%%=*}")" != "${source#*=}" ]]; then
+      echo "the base toolchain differs in more than Cargo: ${source%%=*}" >&2
+      exit 1
+    fi
+  done
+  if ! git -C "$coordinator" diff --quiet "$(json "$provenance" coordinator_revision)" HEAD -- \
+    release/windows-msvc/bootstrap.toml; then
+    echo 'the base toolchain was built with another bootstrap.toml' >&2
+    exit 1
+  fi
+  targets="$target"
+  dist_paths=(cargo)
+fi
+
 rust="$work/src/rust"
 mkdir -p -- "${OHM_BUILD_DIRECTORY:-$work/build}"
 build="$(cd -P -- "${OHM_BUILD_DIRECTORY:-$work/build}" && pwd)"
@@ -141,30 +172,32 @@ if ! git -C "$rust" merge-base --is-ancestor "$(json "$overlay" rust.base_revisi
   echo "Rust $rust_revision does not descend from the base manifest's Rust revision" >&2
   exit 1
 fi
-git -C "$rust" -c core.longpaths=true submodule update --init --depth 1 -- library/backtrace \
-  src/doc/book src/doc/edition-guide src/doc/embedded-book src/doc/nomicon src/doc/reference \
-  src/doc/rust-by-example src/tools/rustc-perf
-read -r _ _ pinned_llvm _ <<< "$(git -C "$rust" ls-tree HEAD -- src/llvm-project)"
-if [[ "$pinned_llvm" != "$llvm_base_revision" ]]; then
-  echo "the Windows LLVM branch must descend from the Rust tree's LLVM gitlink $pinned_llvm" >&2
-  exit 1
-fi
-# The Windows LLVM branch carries MSVC fixes on top of the gitlink revision.
-checkout "$rust/src/llvm-project" "$llvm_repository" "$llvm_revision" --depth=2
-if ! git -C "$rust/src/llvm-project" merge-base --is-ancestor "$llvm_base_revision" HEAD; then
-  echo "LLVM $llvm_revision does not descend from $llvm_base_revision" >&2
-  exit 1
-fi
-
-# Clippy and rustfmt are subtrees of the Rust tree; replace them with the pinned
-# Ohm repositories exactly as the release workflow does.
-for tool in clippy rustfmt; do
-  if [[ ! -e "$rust/src/tools/$tool/.git" ]]; then
-    rm -rf -- "${rust:?}/src/tools/$tool"
+if [[ -z "$base" ]]; then
+  git -C "$rust" -c core.longpaths=true submodule update --init --depth 1 -- library/backtrace \
+    src/doc/book src/doc/edition-guide src/doc/embedded-book src/doc/nomicon src/doc/reference \
+    src/doc/rust-by-example src/tools/rustc-perf
+  read -r _ _ pinned_llvm _ <<< "$(git -C "$rust" ls-tree HEAD -- src/llvm-project)"
+  if [[ "$pinned_llvm" != "$llvm_base_revision" ]]; then
+    echo "the Windows LLVM branch must descend from the Rust tree's LLVM gitlink $pinned_llvm" >&2
+    exit 1
   fi
-done
-checkout "$rust/src/tools/clippy" "$clippy_repository" "$clippy_revision" --depth=1
-checkout "$rust/src/tools/rustfmt" "$rustfmt_repository" "$rustfmt_revision" --depth=1
+  # The Windows LLVM branch carries MSVC fixes on top of the gitlink revision.
+  checkout "$rust/src/llvm-project" "$llvm_repository" "$llvm_revision" --depth=2
+  if ! git -C "$rust/src/llvm-project" merge-base --is-ancestor "$llvm_base_revision" HEAD; then
+    echo "LLVM $llvm_revision does not descend from $llvm_base_revision" >&2
+    exit 1
+  fi
+
+  # Clippy and rustfmt are subtrees of the Rust tree; replace them with the pinned
+  # Ohm repositories exactly as the release workflow does.
+  for tool in clippy rustfmt; do
+    if [[ ! -e "$rust/src/tools/$tool/.git" ]]; then
+      rm -rf -- "${rust:?}/src/tools/$tool"
+    fi
+  done
+  checkout "$rust/src/tools/clippy" "$clippy_repository" "$clippy_revision" --depth=1
+  checkout "$rust/src/tools/rustfmt" "$rustfmt_repository" "$rustfmt_revision" --depth=1
+fi
 # Cargo is an uninitialized gitlink (an empty directory) in the Rust tree.
 checkout "$rust/src/tools/cargo" "$cargo_repository" "$cargo_revision" --filter=blob:none
 if ! git -C "$rust/src/tools/cargo" merge-base --is-ancestor "$cargo_base_revision" HEAD; then
@@ -207,8 +240,13 @@ dist=(env "CARGO_HOME=$(cygpath -w "$work")" "$python" "$rust/x.py" dist
   --build-dir "$build"
   --host "$target"
   --target "$targets"
-  --jobs "$jobs"
-  "${dist_paths[@]}")
+  --jobs "$jobs")
+if [[ -n "$base" ]]; then
+  # Bootstrap builds stage 1 Cargo with the stage 0 compiler: here the base's own.
+  dist+=(--stage 1 --set "build.rustc=$(cygpath -m "$base/bin/rustc.exe")"
+    --set "build.cargo=$(cygpath -m "$base/bin/cargo.exe")")
+fi
+dist+=("${dist_paths[@]}")
 
 cd -- "$rust"
 if [[ "$prepare_only" == true ]]; then
@@ -256,8 +294,15 @@ install_component() {
   bash "$staging/$name/install.sh" --prefix="$staging/prefix" --disable-ldconfig
   rm -rf -- "${staging:?}/$name"
 }
-for component in "rustc-*-$target" "rust-std-*-$target" 'rust-std-*-wasm32-unknown-unknown' \
-  "cargo-*-$target" "clippy-*-$target" "rustfmt-*-$target" 'rust-src-*[0-9a-z]'; do
+if [[ -n "$base" ]]; then
+  # The installer replaces the Cargo component of the copy.
+  cp -R -- "$base" "$staging/prefix"
+  components=("cargo-*-$target")
+else
+  components=("rustc-*-$target" "rust-std-*-$target" 'rust-std-*-wasm32-unknown-unknown'
+    "cargo-*-$target" "clippy-*-$target" "rustfmt-*-$target" 'rust-src-*[0-9a-z]')
+fi
+for component in "${components[@]}"; do
   install_component "$component"
 done
 
@@ -273,7 +318,7 @@ json.dump({
         "cargo": "$cargo_revision",
         "clippy": "$clippy_revision",
         "rustfmt": "$rustfmt_revision",
-        "llvm": "$(git -C "$rust/src/llvm-project" rev-parse HEAD)",
+        "llvm": "$llvm_revision",
     },
 }, open(sys.argv[1], "w", encoding="utf-8"), indent=2)
 PROVENANCE

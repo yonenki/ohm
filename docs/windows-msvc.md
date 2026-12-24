@@ -72,6 +72,17 @@ directory with `rustup toolchain link`, and packs it as one archive,
 `<name>-x86_64-pc-windows-msvc.tar.gz` with a `.sha256` sidecar, in
 `OHM_DIST_DIRECTORY` (default `WORK_DIRECTORY/dist`). `OHM_BUILD_JOBS` limits parallelism.
 
+When only Cargo changed since a published toolchain, start from that toolchain:
+
+```bash
+scripts/build-windows-msvc-dist.sh --base TOOLCHAIN WORK_DIRECTORY
+```
+
+This compiles no LLVM or rustc. Bootstrap builds Cargo with the base's compiler and
+the same configuration, and the script installs it over a copy of the base. The base's
+`ohm-provenance.json` must name the same Rust, LLVM, Clippy, and rustfmt revisions, and
+`bootstrap.toml` must be unchanged since its coordinator revision.
+
 `<name>` is `toolchain_name` from `sources.json` followed by a content identity:
 twelve hex digits of a hash over the committed blobs of `sources.json`, the base
 manifest, `bootstrap.toml`, and the build script. The script refuses uncommitted
