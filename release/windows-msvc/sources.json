@@ -10,7 +10,7 @@
   "cargo": {
     "repository": "https://github.com/yonenki/ohm-cargo",
     "branch": "textil/ohm-1.100.0-18",
-    "revision": "99a6e391081333b814d974381bc6f3ede25c9606",
+    "revision": "6158e97dc401f6dc75cd7ed4a3f4a6f5d5520348",
     "base_revision": "3abfb697692377d6b9228c1581127155f88e2ff2"
   },
   "llvm": {
