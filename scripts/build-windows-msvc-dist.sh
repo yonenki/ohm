@@ -130,6 +130,14 @@ if [[ -n "$base" ]]; then
     echo 'the base toolchain was built with another bootstrap.toml' >&2
     exit 1
   fi
+  if [[ "$("$base/bin/rustc.exe" -V)" != *"($base_toolchain)" ]]; then
+    echo "the base toolchain's rustc does not describe itself as $base_toolchain" >&2
+    exit 1
+  fi
+  if [[ "$base" -ef "$work/toolchains/$toolchain" ]]; then
+    echo "the build would replace its own base: $base" >&2
+    exit 1
+  fi
   targets="$target"
   dist_paths=(cargo)
 fi
@@ -295,8 +303,12 @@ install_component() {
   rm -rf -- "${staging:?}/$name"
 }
 if [[ -n "$base" ]]; then
-  # The installer replaces the Cargo component of the copy.
+  # The installer first removes the installed Cargo by its manifest, which names the
+  # files where the base was first installed. Name them in the copy instead.
   cp -R -- "$base" "$staging/prefix"
+  cargo_manifest="$staging/prefix/lib/rustlib/manifest-cargo"
+  recorded="$(sed -n 's|^file:\(.*\)/bin/cargo\.exe$|\1|p' "$cargo_manifest")"
+  sed -i "s|:$recorded/|:$staging/prefix/|" "$cargo_manifest"
   components=("cargo-*-$target")
 else
   components=("rustc-*-$target" "rust-std-*-$target" 'rust-std-*-wasm32-unknown-unknown'
